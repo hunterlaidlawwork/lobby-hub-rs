@@ -16,6 +16,24 @@ fn is_exec(p: &Path) -> bool {
     p.is_file()
 }
 
+/// Resolve one candidate path, also trying `.exe` on Windows (the program is
+/// invoked by its bare name while the file on disk carries the extension).
+fn resolve_candidate(p: &Path) -> Option<PathBuf> {
+    if is_exec(p) {
+        return Some(p.to_path_buf());
+    }
+    #[cfg(windows)]
+    {
+        let mut os = p.as_os_str().to_os_string();
+        os.push(".exe");
+        let cand = PathBuf::from(os);
+        if is_exec(&cand) {
+            return Some(cand);
+        }
+    }
+    None
+}
+
 fn path_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
@@ -34,15 +52,14 @@ fn path_dirs() -> Vec<PathBuf> {
 /// direct path (so a missing file can be reported clearly).
 pub fn resolve_lobby(explicit: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = explicit {
-        return is_exec(p).then(|| p.to_path_buf());
+        return resolve_candidate(p);
     }
     if let Some(env_bin) = env::var_os("LOBBY_BIN") {
         let p = PathBuf::from(env_bin);
-        return is_exec(&p).then_some(p);
+        return resolve_candidate(&p);
     }
     for dir in path_dirs() {
-        let p = dir.join("lobby");
-        if is_exec(&p) {
+        if let Some(p) = resolve_candidate(&dir.join("lobby")) {
             return Some(p);
         }
     }
